@@ -4,8 +4,13 @@
 /.claude/
 /.mcp.json
 /stacks/
+/requisiti-base/
 /NOTICE.md
 /scripts/env-supabase-locale.mjs
+
+# Audit di sicurezza (modalità sicurezza): i dettagli di un run restano
+# fuori dal repository, lo storico dei run invece resta tracciato
+/sicurezza/run-*/
 
 node_modules/
 dist/

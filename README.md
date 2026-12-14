@@ -1,10 +1,10 @@
-# RedMoon kit
-
-![logo](logo.jpg)
+# redmoon kit
 
 Il flusso di redmoon (requisiti → piano → sviluppo → revisione → pull
 request → anteprima → rilascio) portato dentro **Claude Code**: niente
-container né chiave API, si lavora parlando con Claude.
+container né chiave API, si lavora parlando con Claude. Affianca una
+modalità separata di audit di sicurezza (whitebox + blackbox, su richiesta
+esplicita — vedi `CLAUDE.md`, sezione "Modalità: sviluppo vs sicurezza").
 
 Come installarlo e usarlo: **[GUIDA.md](GUIDA.md)**.
 
@@ -14,12 +14,14 @@ Come installarlo e usarlo: **[GUIDA.md](GUIDA.md)**.
 |---|---|
 | `CLAUDE.md` | scheda del progetto e regole di lavoro; Claude lo legge a ogni sessione. Come tutto il kit resta solo in locale (escluso con `.gitignore` nel progetto) |
 | `stacks/` | 13 profili di stack: 12 per applicazioni (web / mobile / web + mobile × Firebase / Express + Supabase × con o senza agente AI) più `gioco-firebase-steam` (gioco 2D Phaser con asset da Blender, web e Steam) |
-| `.claude/agents/` | subagenti di sviluppo (`pianificatore`, `backend`, `frontend`, `mobile`, `agente-ai`, `gioco`, `artista-2d`, `e2e-runner`), il `revisore` e sei revisori specializzati di sola lettura (`typescript-reviewer`, `react-reviewer`, `database-reviewer`, `security-reviewer`, `silent-failure-hunter`, `pr-test-analyzer`). I revisori specializzati, tranne `security-reviewer`, ed `e2e-runner` usano Sonnet per consumare meno abbonamento; gli altri il modello della sessione |
-| `.claude/skills/` | comandi (`/nuovo-progetto`, `/pianifica`, `/prossima`, `/stato`, `/anteprima`, `/aggiorna-requisiti`, `/configura-deploy`, `/rilascia`, `/impara`), regole di lavoro e tutte le skill tecniche e di dominio |
+| `requisiti-base/` | nucleo comune di requisiti per categoria di progetto (es. gestionali): proposta di partenza che `/nuovo-progetto` mostra all'utente, mai scritta da sola |
+| `.claude/agents/` | subagenti di sviluppo (`pianificatore`, `backend`, `frontend`, `mobile`, `agente-ai`, `gioco`, `artista-2d`, `e2e-runner`), il `revisore` e sei revisori specializzati di sola lettura (`typescript-reviewer`, `react-reviewer`, `database-reviewer`, `security-reviewer`, `silent-failure-hunter`, `pr-test-analyzer`); più i due subagenti della modalità sicurezza, `cacciatore-sicurezza` e `verificatore-sicurezza`. `frontend` ha di base i principi di design UI/UX (tipografia, struttura visiva, scrittura dell'interfaccia, niente tic da interfaccia generata), non serve caricarli da una skill. I revisori specializzati, tranne `security-reviewer`, ed `e2e-runner` usano Sonnet per consumare meno abbonamento; gli altri il modello della sessione |
+| `.claude/skills/` | comandi (`/nuovo-progetto`, `/pianifica`, `/prossima`, `/stato`, `/anteprima`, `/aggiorna-requisiti`, `/configura-deploy`, `/rilascia`, `/impara`), i due comandi della modalità sicurezza (`/audit-sicurezza`, `/test-attivo`), regole di lavoro e tutte le skill tecniche e di dominio |
 | `.claude/settings.json` | impedisce a Claude di leggere file con segreti (`.env`, chiavi) e registra gli hook |
-| `.claude/hooks/` | controlli automatici: blocco di commit su `main`, push forzati, commit con segreti e commit con file del kit; controllo dei tipi TypeScript a fine turno |
+| `.claude/hooks/` | controlli automatici: blocco di commit su `main`, push forzati, commit con segreti e commit con file del kit; controllo dei tipi TypeScript a fine turno; durante `/test-attivo`, blocco di ogni richiesta di rete che non passi da `guardia-richieste.mjs` |
 | `.mcp.json` | server MCP del progetto: vuoto, tranne nel profilo gioco (Blender) |
 | `docs/` | modelli di `requisiti.md` e `piano.md` |
+| `sicurezza/` | **non è solo del kit**: cartella del progetto creata dalla modalità sicurezza. `sicurezza/storico.md` resta tracciato nel repository; `sicurezza/run-*/` (dettagli di ogni audit) è escluso con `.gitignore` |
 | `NOTICE.md` | provenienza e licenza del materiale preso da altri progetti (ECC, MIT) |
 | `scripts/env-supabase-locale.mjs` | scrive i `.env` locali per Supabase in locale senza mostrare le chiavi |
 | `scripts/asset/` | impacchetta e controlla gli asset del gioco prodotti con Blender |
@@ -36,6 +38,7 @@ servono in base all'attività.
 - **Agente AI nell'applicazione**: app-agent, agent-security-hardening
 - **Dominio**: custom-app, saas-gestionale, data-charts, maps-geolocation, marketplace-escrow, ocr-document-intake, svg-assets, phaser-game, blender-assets-2d, steam-release, solidity-contracts, web3-dapp
 - **Infrastruttura**: docker-containers, aws-ec2-deploy
+- **Sicurezza (modalità a parte, su richiesta esplicita)**: audit-sicurezza (whitebox), test-attivo (blackbox)
 
 Le skill e i subagenti presi da ECC sono in inglese e iniziano con una nota
 sulle regole del kit, che hanno la precedenza (dettagli in `NOTICE.md`).

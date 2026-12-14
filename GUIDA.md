@@ -99,7 +99,7 @@ scrive un riepilogo: è normale.
 
 **Il kit resta solo sul tuo PC.** Al primo `/nuovo-progetto` Claude aggiunge
 al `.gitignore` del progetto i file del kit (`CLAUDE.md`, `.claude\`,
-`.mcp.json`, `stacks\`, `NOTICE.md`): su GitHub vanno solo il codice, i
+`.mcp.json`, `stacks\`, `requisiti-base\`, `NOTICE.md`): su GitHub vanno solo il codice, i
 documenti in `docs\` e le configurazioni del progetto. Se per sbaglio un file
 del kit finisce in un commit, un controllo automatico lo blocca. Puoi
 verificarlo con `git status`: i file del kit non devono comparire.
@@ -226,9 +226,11 @@ Nella stessa sessione di Claude Code:
 | `/anteprima` | avvia l'app sul PC e ti dà gli indirizzi da aprire |
 | `/stato` | a che punto siamo |
 | `/aggiorna-requisiti` | aggiungere, cambiare o togliere funzioni |
-| `/configura-deploy` | preparare una volta la pubblicazione con approvazione (sezione 8) |
-| `/rilascia` | pubblicare online o sugli store, solo quando lo chiedi tu (sezione 8) |
+| `/configura-deploy` | preparare una volta la pubblicazione con approvazione (sezione 9) |
+| `/rilascia` | pubblicare online o sugli store, solo quando lo chiedi tu (sezione 9) |
 | `/impara` | far crescere il kit di questo progetto: Claude propone cosa ricordare (tue correzioni, problemi risolti, regole del dominio) e dopo il tuo sì lo scrive nelle skill |
+| `/audit-sicurezza` | modalità sicurezza, whitebox: audit del codice (sezione 8) |
+| `/test-attivo <indirizzo>` | modalità sicurezza, blackbox: test reale contro un indirizzo pubblico (sezione 8) |
 
 **Revisione.** Prima di ogni pull request lavorano il `revisore` e, quando
 la modifica li riguarda, i revisori specializzati (tipi TypeScript, React,
@@ -282,7 +284,7 @@ Anche **unire su `main` non pubblica nulla**: GitHub esegue solo i controlli
 (sui repository privati usa un po' dei minuti gratuiti mensili di GitHub
 Actions) e su expo.dev resta un'approvazione in sospeso, che puoi ignorare o
 rifiutare. Si va online solo quando scrivi "pubblica" o `/rilascia`, premi
-**Run workflow** su GitHub o approvi su expo.dev (sezione 8). Finché non hai
+**Run workflow** su GitHub o approvi su expo.dev (sezione 9). Finché non hai
 fatto `/configura-deploy`, i collegamenti ai servizi online non esistono
 proprio, quindi una pubblicazione per sbaglio non è possibile.
 
@@ -315,10 +317,39 @@ grafica in Blender).
    controller.
 
 I file pesanti (Blender e immagini) vanno su GitHub con Git LFS, già
-impostato da `/nuovo-progetto`: lo spazio gratuito è limitato (sezione 9),
+impostato da `/nuovo-progetto`: lo spazio gratuito è limitato (sezione 10),
 quindi meglio poche versioni buone che tante prove.
 
-## 8. Pubblicare (deploy)
+## 8. Modalità sicurezza (audit)
+
+È una modalità separata dal flusso di sviluppo: si attiva solo quando la
+chiedi tu, non tocca `docs\piano.md`, non apre pull request e non modifica
+codice. Usa due subagenti dedicati (`cacciatore-sicurezza`,
+`verificatore-sicurezza`), diversi da quelli dello sviluppo.
+
+| Scrivi | Cosa succede |
+|---|---|
+| `/audit-sicurezza` | legge il codice del progetto (mai un indirizzo reale) e cerca vulnerabilità: autenticazione, autorizzazione, iniezione, segreti, dati, agente AI, upload/pagamenti, dipendenze. Profili: `rapido`, `standard` (predefinito), `approfondito` |
+| `/test-attivo <indirizzo>` | manda richieste vere (solo `GET`/`HEAD`/`OPTIONS`) verso un indirizzo pubblico già online, anche di produzione: intestazioni, certificato, percorsi esposti, limiti di frequenza. Claude ti chiede conferma dell'indirizzo esatto **a ogni lancio**, anche se è lo stesso di prima |
+
+Ogni sospetto passa da un secondo subagente indipendente prima di finire nel
+report: niente liste di "potrebbe essere un problema" senza verifica. Il
+report finale sta in `sicurezza\run-<data>-<N>\REPORT.md` (resta solo sul
+PC: la cartella `sicurezza\run-*\` è esclusa con `.gitignore`); una riga di
+riepilogo per ogni run resta invece tracciata in `sicurezza\storico.md`.
+
+**Non è un test di intrusione completo**: niente login, niente account di
+test, nessuna scrittura reale (ordini, pagamenti, iscrizioni), nessuno
+sfruttamento di una falla trovata. Se da un report emerge una correzione da
+fare, diventa una Story normale (`/pianifica` o `/aggiorna-requisiti`), con
+il suo ramo e la sua pull request: l'audit segnala, non corregge.
+
+Durante `/test-attivo`, un controllo automatico blocca qualunque richiesta
+di rete che non passi dallo script dedicato (niente `curl`, `wget` o client
+scritti al volo): è lo stesso tipo di blocco descritto per `/main` e i
+segreti più sotto.
+
+## 9. Pubblicare (deploy)
 
 Il kit usa il modo **unione + approvazione**:
 
@@ -340,7 +371,7 @@ valore non compare a schermo e non passa dalla chat):
 gh secret set NOME_DEL_SEGRETO
 ```
 
-### 8.1 Stack Firebase
+### 9.1 Stack Firebase
 
 Una volta sola (dentro `/configura-deploy`):
 
@@ -364,7 +395,7 @@ Ogni volta: "pubblica". Claude avvia il flusso, lo segue fino alla fine, apre
 il sito per controllare che risponda e segna il rilascio in `docs\piano.md`.
 Per tornare indietro: console di Firebase → Hosting → Cronologia dei rilasci.
 
-### 8.2 Stack Express + Supabase
+### 9.2 Stack Express + Supabase
 
 Il database va su **Supabase** online; backend e sito, salvo scelte diverse,
 su **Render** (render.com). Una volta sola (dentro `/configura-deploy`):
@@ -394,7 +425,7 @@ Ogni volta: "pubblica". Il flusso applica le migrazioni al database online e
 poi aggiorna backend e sito su Render. Il piano gratuito di Render mette in
 pausa i servizi poco usati: per un cliente conviene quello a pagamento.
 
-### 8.3 App mobile (entrambi gli stack)
+### 9.3 App mobile (entrambi gli stack)
 
 **Una volta sola, prima del primo invio agli store** (li fai tu, perché
 servono password e verifica in due passaggi; Claude ti guida passo passo):
@@ -445,10 +476,10 @@ servono password e verifica in due passaggi; Claude ti guida passo passo):
 
 Senza `/configura-deploy`, `/rilascia mobile` fa le stesse build a mano.
 
-### 8.4 Gioco su Steam
+### 9.4 Gioco su Steam
 
 Il gioco ha un solo flusso, *Pubblica gioco*, con tre destinazioni: `web`
-(Firebase, come la sezione 8.1), `steam` o `tutto`. Scrivi a Claude
+(Firebase, come la sezione 9.1), `steam` o `tutto`. Scrivi a Claude
 "pubblica web" o "pubblica steam", oppure premi **Run workflow** su GitHub e
 scegli. Su Steam la build arriva su un **ramo beta**: la provi tu dal client
 Steam (gioco → Proprietà → Beta) e la rendi pubblica da Steamworks.
@@ -500,7 +531,7 @@ dichiarazione sull'uso dell'IA per gli asset), pagina "Coming Soon" pubblica
 almeno 2 settimane prima dell'uscita, revisione di Valve, prezzo e uscita.
 Dettagli nella skill `steam-release`.
 
-## 9. Costi
+## 10. Costi
 
 - Lo sviluppo con Claude Code rientra nei **limiti del tuo abbonamento**
   (si azzerano ogni 5 ore e ogni settimana; `/usage` mostra a che punto sei).
@@ -522,7 +553,7 @@ Dettagli nella skill `steam-release`.
   GitHub Free include 10 GiB di spazio e 10 GiB di download al mese per i
   file pesanti di Blender (ogni versione conta).
 
-## 10. Liberare spazio dal vecchio redmoon
+## 11. Liberare spazio dal vecchio redmoon
 
 Se non usi più i container di redmoon:
 
@@ -535,7 +566,7 @@ docker system prune -a --volumes -f
 La cartella resta: potrai riprenderla se un giorno vorrai agenti che lavorano
 da soli.
 
-## 11. Problemi comuni
+## 12. Problemi comuni
 
 | Problema | Soluzione |
 |---|---|
@@ -549,5 +580,5 @@ da soli.
 | `uvx` non riconosciuto | `winget install --id astral-sh.uv -e`, poi chiudi e riapri PowerShell |
 | Sul PC le immagini del gioco sono file di poche righe | mancano i file di Git LFS: `git lfs install` poi `git lfs pull` nella cartella del progetto |
 | GitHub avvisa che lo spazio LFS è finito | troppe versioni di file pesanti: chiedi a Claude di vedere quali; si può acquistare spazio in più o ripulire la cronologia (operazione delicata, solo con te) |
-| Pubblicazione su Steam fallita per l'accesso o "License expired" | l'accesso salvato è scaduto: ripeti il passo 3 della sezione 8.4 |
+| Pubblicazione su Steam fallita per l'accesso o "License expired" | l'accesso salvato è scaduto: ripeti il passo 3 della sezione 9.4 |
 | La versione per PC si apre ma Steam non funziona | Steam dev'essere aperto e con l'account che possiede il gioco (o la chiave di prova); in sviluppo serve `STEAM_DEV_APP_ID=480` nel `.env` di `app\desktop` |
