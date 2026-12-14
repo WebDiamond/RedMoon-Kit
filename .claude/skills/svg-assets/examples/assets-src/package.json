@@ -1,0 +1,14 @@
+{
+  "name": "assets-src",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "node src/build.ts",
+    "lint": "node src/lint.ts",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "sharp": "0.34.4"
+  }
+}

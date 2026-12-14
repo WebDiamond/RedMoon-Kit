@@ -1,0 +1,17 @@
+{
+  "palette": {
+    "ink": "#1f2933",
+    "paper": "#f5f7fa",
+    "primary": "#2f6fdb",
+    "accent": "#f0a020",
+    "success": "#2e9e5b",
+    "danger": "#d64545",
+    "wood": "#b07a43",
+    "metal": "#8a96a3",
+    "grass": "#6cbf4f",
+    "floor": "#c9ced6"
+  },
+  "icon": { "size": 24, "stroke": 2, "color": "ink" },
+  "iso": { "tileWidth": 64, "tileHeight": 32, "outline": "#1f2933", "outlineWidth": 1 },
+  "shading": { "top": 1.0, "left": 0.82, "right": 0.66 }
+}

@@ -1,0 +1,76 @@
+# Profilo `web-firebase`
+
+**Applicazione web — React + Vite, backend Firebase**
+
+Cosa si costruisce: applicazione web per browser.
+Competenze (le uniche che il pianificatore può usare): `backend`, `frontend`.
+
+## Struttura
+
+```
+/
+├── app/
+│   ├── frontend/        # React + Vite + TypeScript
+│   └── backend/         # Cloud Functions v2 (Node.js 22 + TypeScript)
+├── firebase.json, .firebaserc
+├── firestore.rules, firestore.indexes.json, storage.rules
+├── docs/requisiti.md, docs/piano.md
+└── CLAUDE.md, .mcp.json, .claude/, stacks/   # kit: solo locale, esclusi con .gitignore
+```
+
+## Perimetri
+
+| Competenza | Può modificare |
+|---|---|
+| backend | `app/backend/**`, `firestore.rules`, `firestore.indexes.json`, `storage.rules` |
+| frontend | `app/frontend/**` |
+
+## Skill da leggere per prime
+
+Tutte le skill in `.claude/skills/` restano disponibili; queste sono il punto di partenza.
+
+| Competenza | Skill |
+|---|---|
+| backend | firebase-functions-backend, security-firebase-deploy, firebase-storage, typescript-patterns, api-design, error-handling |
+| frontend | reactjs-web, security-reactjs-web, firebase-web, react-patterns, react-testing, frontend-a11y, e2e-testing |
+| tutti | git-workflow, local-preview; di dominio quando servono: custom-app, saas-gestionale, data-charts, maps-geolocation, marketplace-escrow, ocr-document-intake, svg-assets… |
+
+## Story di fondazione (prime del piano)
+
+**Backend (Cloud Functions)** — file scritti a mano secondo `firebase-functions-backend` (niente `firebase init` interattivo):
+- `firebase.json` con `functions.source = "app/backend"`, runtime Node.js 22, regole Firestore e Storage, sezione `emulators` (UI 4000, functions 5001, firestore 8080, auth 9099, storage 9199), hosting con `public = "app/frontend/dist"` e rewrite `/api/**` verso la function `api`;
+- `.firebaserc` con `{"projects": {"default": "demo-<nome>"}}` finché l'utente non indica un progetto reale;
+- `app/backend`: `package.json` (script `lint`, `test`, `build`, `serve`), `tsconfig.json`, `src/index.ts` con una function HTTP `api` e `GET /api/health`;
+- `firestore.rules` e `storage.rules` che negano tutto, con test delle regole sull'emulatore.
+
+**Frontend web**:
+- `npm create vite@latest app/frontend -- --template react-ts --no-interactive`
+- poi Vitest + Testing Library, script `lint`, `test`, `build`; client Firebase (`firebase-web`, emulatori con `VITE_USE_EMULATOR=true`); pagina "Configurazione mancante"; `window.__APP_READY__ = true`.
+
+## Variabili d'ambiente (solo nomi; i valori stanno nei `.env` locali esclusi da git)
+
+| File | Variabili |
+|---|---|
+| `app/backend/.env.example` | eventuali parametri non segreti; i segreti con `firebase functions:secrets:set` |
+| `app/frontend/.env.example` | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_APP_ID`, `VITE_USE_EMULATOR` |
+
+## Anteprima in locale (skill `local-preview`)
+
+| Cosa | Comando | Dove si apre |
+|---|---|---|
+| Emulatori (dati, utenti, file) | `firebase emulators:start --project demo-<nome>` | http://localhost:4000 |
+| API (Functions) | con gli emulatori | http://localhost:5001/demo-<nome>/<regione>/api/api/health |
+| App web | `npm --prefix app/frontend run dev` | http://localhost:5173 |
+
+## Controlli del revisore
+
+- Backend: `npm ci`, `lint`, `test`, `build` in `app/backend`; regole Firestore e Storage testate con l'emulatore (`firebase emulators:exec --only firestore,storage,auth --project demo-<nome> "npm --prefix app/backend test"`)
+- Frontend: `npm ci`, `lint`, `test`, `build` in `app/frontend`; la build si apre senza errori nella console
+- Percorsi critici dell'app web: test end-to-end con Playwright (`app/frontend/e2e`, subagente `e2e-runner`) contro l'anteprima locale
+- Revisori specializzati in parallelo secondo i file cambiati (skill `pr-review`, §5): `typescript-reviewer`, `react-reviewer`, `security-reviewer`, `silent-failure-hunter`, `pr-test-analyzer`
+- Sempre: nessun segreto nel diff, perimetro rispettato, criteri di accettazione coperti; gli hook del kit bloccano commit su main e segreti e controllano i tipi a fine turno
+
+## Rilascio
+
+- Configurazione una tantum: `/configura-deploy` (modo "unione + approvazione"). A ogni unione su `main` solo verifica automatica; online quando l'utente scrive "pubblica" (`/rilascia`) o approva su expo.dev.
+- Web: flusso GitHub Actions `pubblica-web.yml` (Hosting, Functions, regole) con un account di servizio salvato dall'utente nei segreti; serve un progetto Firebase reale con piano Blaze. Alternativa manuale: skill `firebase-release`.

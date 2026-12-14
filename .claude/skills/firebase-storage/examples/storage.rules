@@ -1,0 +1,46 @@
+rules_version = '2';
+
+// Esempio completo di regole per Cloud Storage (skill firebase-storage).
+// Tutto chiuso per default; ogni percorso apre solo ciò che serve.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function sizeUnder(mb) { return request.resource.size < mb * 1024 * 1024; }
+    function isImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
+    function isDoc() { return request.resource.contentType.matches('image/(jpeg|png|webp)|application/pdf'); }
+    // Nome file: solo caratteri sicuri, niente percorsi annidati arbitrari
+    function safeName(name) { return name.matches('^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$'); }
+
+    // Foto profilo: visibile agli utenti loggati, scritta solo dal proprietario
+    match /users/{uid}/avatar/{file} {
+      allow read: if signedIn();
+      allow create, update: if isOwner(uid) && safeName(file) && isImage() && sizeUnder(2);
+      allow delete: if isOwner(uid);
+    }
+
+    // Documenti privati: solo il proprietario; niente sovrascritture
+    match /users/{uid}/private/{file} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) && safeName(file) && isDoc() && sizeUnder(15);
+      allow update: if false;
+    }
+
+    // Allegati di un'azienda (gestionale SaaS): ruoli letti da Firestore
+    match /organizations/{orgId}/attachments/{file} {
+      function memberPath() { return /databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid); }
+      function isMember() { return signedIn() && firestore.exists(memberPath()); }
+      function role() { return firestore.get(memberPath()).data.role; }
+      allow read: if isMember();
+      allow create: if isMember() && role() in ['owner', 'admin', 'operator'] && safeName(file) && isDoc() && sizeUnder(10);
+      allow delete: if isMember() && role() in ['owner', 'admin'];
+      allow update: if false;
+    }
+
+    // Immagini pubbliche (es. catalogo): le scrive SOLO il backend con l'Admin SDK
+    match /public/{path=**} {
+      allow read: if true; // pubblico: immagini del catalogo visibili anche senza login
+      allow write: if false;
+    }
+  }
+}

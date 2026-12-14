@@ -1,0 +1,124 @@
+# Kit redmoon — pubblicazione web, stack Firebase.
+# A ogni unione su main: verifica (installazione, lint, test, build) solo delle app cambiate;
+# niente verifica se cambiano solo documenti o solo l'app mobile. Niente va online.
+# Pubblicazione: solo su richiesta, dal pulsante "Run workflow" (Actions → Pubblica web)
+# oppure chiedendo a Claude "pubblica" (gh workflow run pubblica-web.yml --ref main).
+# Versioni delle azioni verificate a novembre 2026 (checkout v7, setup-node v7, supabase/setup-cli v3).
+name: Pubblica web
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'app/mobile/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pubblica-web
+  cancel-in-progress: false
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/*/package-lock.json
+      - name: Cosa è cambiato
+        id: cambi
+        env:
+          PRIMA: ${{ github.event.before }}
+          TUTTE: "app/backend app/frontend"
+        run: |
+          # Avvio manuale, primo push o cronologia riscritta: controlla tutto.
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || [ -z "$PRIMA" ] \
+             || [ "$PRIMA" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$PRIMA^{commit}" 2>/dev/null; then
+            scelte="$TUTTE"
+          else
+            file=$(git diff --name-only "$PRIMA" "$GITHUB_SHA")
+            # File comuni (configurazioni nella radice, flussi, script): controlla tutto.
+            if printf '%s\n' "$file" | grep -vE '^app/|^docs/|\.md$' | grep -q .; then
+              scelte="$TUTTE"
+            else
+              scelte=""
+              for a in $TUTTE; do
+                printf '%s\n' "$file" | grep -q "^$a/" && scelte="$scelte $a"
+              done
+            fi
+          fi
+          echo "Da controllare:${scelte:- nulla}"
+          echo "app=$scelte" >> "$GITHUB_OUTPUT"
+      - name: Installa, controlla e compila le app cambiate
+        env:
+          APP: ${{ steps.cambi.outputs.app }}
+        run: |
+          set -e
+          for app in $APP; do
+            [ -f "$app/package.json" ] || continue
+            echo "::group::$app"
+            npm --prefix "$app" ci
+            npm --prefix "$app" run lint --if-present
+            npm --prefix "$app" test --if-present
+            npm --prefix "$app" run build --if-present
+            echo "::endgroup::"
+          done
+
+  pubblica:
+    needs: verifica
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/*/package-lock.json
+      - name: Compila
+        env:
+          # Configurazione pubblica dell'app web Firebase (non segreta): variabili del repository.
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+        run: |
+          set -e
+          for app in app/backend app/frontend; do
+            [ -f "$app/package.json" ] || continue
+            npm --prefix "$app" ci
+            npm --prefix "$app" run build --if-present
+          done
+      - name: Credenziali (account di servizio, dal segreto FIREBASE_SERVICE_ACCOUNT)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          [ -n "$FIREBASE_SERVICE_ACCOUNT" ] || { echo "Manca il segreto FIREBASE_SERVICE_ACCOUNT"; exit 1; }
+          [ -n "$FIREBASE_PROJECT_ID" ] || { echo "Manca la variabile FIREBASE_PROJECT_ID"; exit 1; }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+      - name: Pubblica le parti presenti nel progetto
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: |
+          set -e
+          only=""
+          [ -f app/backend/package.json ] && only="$only,functions"
+          [ -f app/frontend/package.json ] && only="$only,hosting"
+          [ -f firestore.rules ] && only="$only,firestore"
+          [ -f storage.rules ] && only="$only,storage"
+          only="${only#,}"
+          echo "Pubblico: $only"
+          npx --yes firebase-tools@latest deploy --only "$only" --project "$FIREBASE_PROJECT_ID" --non-interactive -m "commit ${GITHUB_SHA::7}"
+      - name: Rimuovi le credenziali
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"

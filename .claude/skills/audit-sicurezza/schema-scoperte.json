@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "scoperte",
+  "type": "object",
+  "required": ["run", "profilo", "fonte", "scoperte"],
+  "properties": {
+    "run": { "type": "string", "description": "es. 2026-12-02-1" },
+    "profilo": { "type": "string", "enum": ["rapido", "standard", "approfondito"] },
+    "fonte": { "type": "string", "enum": ["whitebox", "blackbox"] },
+    "scoperte": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id", "esito", "soggetto", "controllo_aggirato", "evidenza",
+          "cacciatore", "verificatore"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "esito": { "type": "string", "enum": ["confermata", "da_validare", "scartata"] },
+          "gravita": {
+            "type": ["string", "null"],
+            "enum": ["critica", "alta", "media", "bassa", "informativa", null],
+            "description": "Obbligatoria solo se esito=confermata; null altrimenti"
+          },
+          "percorso": { "type": "string", "description": "file:riga (whitebox) o metodo+URL (blackbox)" },
+          "soggetto": { "type": "string", "description": "il soggetto meno fidato che compie l'azione" },
+          "controllo_aggirato": { "type": "string" },
+          "evidenza": { "type": "string" },
+          "correzione_minima": { "type": "string" },
+          "motivo_esito": { "type": "string", "description": "perché il verificatore ha dato questo esito" },
+          "cacciatore": { "type": "string" },
+          "verificatore": { "type": "string" }
+        }
+      }
+    }
+  }
+}

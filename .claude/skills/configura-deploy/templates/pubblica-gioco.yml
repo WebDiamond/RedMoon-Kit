@@ -1,0 +1,252 @@
+# Kit redmoon — pubblicazione del gioco (profilo gioco-firebase-steam).
+# A ogni unione su main: verifica solo di ciò che è cambiato (backend, gioco, involucro,
+# asset); niente verifica se cambiano solo documenti. Niente va online.
+# File pesanti (Git LFS): i sorgenti .blend non vengono mai scaricati qui; le immagini
+# solo quando servono, e restano in cache tra un'esecuzione e l'altra.
+# Pubblicazione: solo su richiesta, dal pulsante "Run workflow" (Actions → Pubblica gioco,
+# scegliendo la destinazione) oppure chiedendo a Claude "pubblica web" / "pubblica steam"
+# (gh workflow run pubblica-gioco.yml --ref main -f destinazione=web|steam|tutto).
+# Su Steam la build va su un ramo beta: il passaggio ai giocatori (ramo default) lo fa l'utente
+# da Steamworks.
+# Versioni delle azioni verificate a novembre 2026 (checkout v7, setup-node v7,
+# upload-artifact v7, download-artifact v8, cache v6, game-ci/steam-deploy v3).
+name: Pubblica gioco
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+    inputs:
+      destinazione:
+        description: Dove pubblicare
+        type: choice
+        options: [web, steam, tutto]
+        default: web
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pubblica-gioco
+  cancel-in-progress: false
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/*/package-lock.json
+      - name: Cosa è cambiato
+        id: cambi
+        env:
+          PRIMA: ${{ github.event.before }}
+          TUTTE: "app/backend app/frontend app/desktop"
+        run: |
+          # Avvio manuale, primo push o cronologia riscritta: controlla tutto.
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || [ -z "$PRIMA" ] \
+             || [ "$PRIMA" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$PRIMA^{commit}" 2>/dev/null; then
+            scelte="$TUTTE"; asset=true
+          else
+            file=$(git diff --name-only "$PRIMA" "$GITHUB_SHA")
+            asset=false
+            printf '%s\n' "$file" | grep -qE '^assets-src/|^app/frontend/public/assets/blender/|^scripts/asset/|^\.gitattributes$' && asset=true
+            # File comuni (configurazioni nella radice, flussi): controlla tutto.
+            if printf '%s\n' "$file" | grep -vE '^app/|^assets-src/|^scripts/asset/|^docs/|\.md$' | grep -q .; then
+              scelte="$TUTTE"; asset=true
+            else
+              scelte=""
+              for a in $TUTTE; do
+                printf '%s\n' "$file" | grep -q "^$a/" && scelte="$scelte $a"
+              done
+            fi
+          fi
+          [ -d assets-src ] || asset=false
+          echo "Da controllare:${scelte:- nessuna app}; asset: $asset"
+          echo "app=$scelte" >> "$GITHUB_OUTPUT"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+      - name: Installa, controlla e compila le app cambiate
+        env:
+          APP: ${{ steps.cambi.outputs.app }}
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          set -e
+          for app in $APP; do
+            [ -f "$app/package.json" ] || continue
+            echo "::group::$app"
+            npm --prefix "$app" ci
+            npm --prefix "$app" run lint --if-present
+            npm --prefix "$app" run typecheck --if-present
+            npm --prefix "$app" test --if-present
+            [ "$app" = app/desktop ] || npm --prefix "$app" run build --if-present
+            echo "::endgroup::"
+          done
+      # Asset: servono solo le immagini (anteprime e file pubblicati), mai i .blend.
+      - name: Elenco delle immagini LFS
+        if: steps.cambi.outputs.asset == 'true'
+        run: git lfs ls-files -l -I "assets-src/**/*.png,app/frontend/public/assets/blender/**" | cut -d' ' -f1 | sort > .lfs-id
+      - uses: actions/cache@v6
+        if: steps.cambi.outputs.asset == 'true'
+        with:
+          path: .git/lfs
+          key: lfs-immagini-${{ hashFiles('.lfs-id') }}
+          restore-keys: lfs-immagini-
+      - name: Controlla gli asset
+        if: steps.cambi.outputs.asset == 'true'
+        run: |
+          set -e
+          git lfs pull -I "assets-src/**/*.png,app/frontend/public/assets/blender/**"
+          [ -d app/frontend/node_modules/sharp ] || npm --prefix app/frontend ci
+          node scripts/asset/controlla.mjs
+
+  pubblica-web:
+    needs: verifica
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.destinazione == 'web' || inputs.destinazione == 'tutto')
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Elenco delle immagini del gioco (LFS)
+        run: git lfs ls-files -l -I "app/frontend/public/**" | cut -d' ' -f1 | sort > .lfs-id
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-gioco-${{ runner.os }}-${{ hashFiles('.lfs-id') }}
+          restore-keys: lfs-gioco-${{ runner.os }}-
+      - name: Scarica le immagini del gioco (solo quelle, niente .blend)
+        run: git lfs pull -I "app/frontend/public/**"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/*/package-lock.json
+      - name: Compila
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+        run: |
+          set -e
+          for app in app/backend app/frontend; do
+            [ -f "$app/package.json" ] || continue
+            npm --prefix "$app" ci
+            npm --prefix "$app" run build --if-present
+          done
+      - name: Credenziali (account di servizio, dal segreto FIREBASE_SERVICE_ACCOUNT)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          [ -n "$FIREBASE_SERVICE_ACCOUNT" ] || { echo "Manca il segreto FIREBASE_SERVICE_ACCOUNT"; exit 1; }
+          [ -n "$FIREBASE_PROJECT_ID" ] || { echo "Manca la variabile FIREBASE_PROJECT_ID"; exit 1; }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+      - name: Pubblica le parti presenti nel progetto
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: |
+          set -e
+          only=""
+          [ -f app/backend/package.json ] && only="$only,functions"
+          [ -f app/frontend/package.json ] && only="$only,hosting"
+          [ -f firestore.rules ] && only="$only,firestore"
+          only="${only#,}"
+          echo "Pubblico: $only"
+          npx --yes firebase-tools@latest deploy --only "$only" --project "$FIREBASE_PROJECT_ID" --non-interactive -m "commit ${GITHUB_SHA::7}"
+      - name: Rimuovi le credenziali
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
+
+  pacchetto-windows:
+    needs: verifica
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.destinazione == 'steam' || inputs.destinazione == 'tutto')
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Elenco delle immagini del gioco (LFS)
+        run: git lfs ls-files -l -I "app/frontend/public/**" | cut -d' ' -f1 | sort > .lfs-id
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-gioco-${{ runner.os }}-${{ hashFiles('.lfs-id') }}
+          restore-keys: lfs-gioco-${{ runner.os }}-
+      - name: Scarica le immagini del gioco (solo quelle, niente .blend)
+        run: git lfs pull -I "app/frontend/public/**"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/*/package-lock.json
+      - name: Compila il gioco
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+        run: |
+          set -e
+          npm --prefix app/frontend ci
+          npm --prefix app/frontend run build
+      - name: Pacchetto Windows (Electron)
+        run: |
+          set -e
+          npm --prefix app/desktop ci
+          npm --prefix app/desktop run package
+          test -d app/desktop/out/windows || { echo "Manca app/desktop/out/windows"; exit 1; }
+          if find app/desktop/out -name steam_appid.txt | grep -q .; then
+            echo "steam_appid.txt non va mai distribuito"; exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: steam-windows
+          path: app/desktop/out/windows
+          retention-days: 7
+          if-no-files-found: error
+
+  carica-steam:
+    needs: pacchetto-windows
+    runs-on: ubuntu-latest
+    env:
+      STEAM_APP_ID: ${{ vars.STEAM_APP_ID }}
+      STEAM_DEPOT_WINDOWS: ${{ vars.STEAM_DEPOT_WINDOWS }}
+      STEAM_BETA_BRANCH: ${{ vars.STEAM_BETA_BRANCH }}
+    steps:
+      - name: Controlla la configurazione
+        env:
+          HAS_USER: ${{ secrets.STEAM_USERNAME != '' }}
+          HAS_VDF: ${{ secrets.STEAM_CONFIG_VDF != '' }}
+        run: |
+          [ "$HAS_USER" = "true" ] || { echo "Manca il segreto STEAM_USERNAME"; exit 1; }
+          [ "$HAS_VDF" = "true" ] || { echo "Manca il segreto STEAM_CONFIG_VDF"; exit 1; }
+          [ -n "$STEAM_APP_ID" ] || { echo "Manca la variabile STEAM_APP_ID"; exit 1; }
+          [ -n "$STEAM_DEPOT_WINDOWS" ] || { echo "Manca la variabile STEAM_DEPOT_WINDOWS"; exit 1; }
+          [ -n "$STEAM_BETA_BRANCH" ] || { echo "Manca la variabile STEAM_BETA_BRANCH"; exit 1; }
+          [ "$STEAM_BETA_BRANCH" != "default" ] || { echo "Il ramo default si imposta solo a mano da Steamworks"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          name: steam-windows
+          path: build/windows
+      - uses: game-ci/steam-deploy@v3
+        with:
+          username: ${{ secrets.STEAM_USERNAME }}
+          configVdf: ${{ secrets.STEAM_CONFIG_VDF }}
+          appId: ${{ vars.STEAM_APP_ID }}
+          buildDescription: commit ${{ github.sha }}
+          rootPath: build
+          depot1Path: windows
+          depot1Id: ${{ vars.STEAM_DEPOT_WINDOWS }}
+          releaseBranch: ${{ vars.STEAM_BETA_BRANCH }}

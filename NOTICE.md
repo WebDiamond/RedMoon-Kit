@@ -1,0 +1,51 @@
+# Avvisi di terze parti
+
+Il kit redmoon include materiale adattato da altri progetti con licenza MIT.
+
+## ECC — Everything Claude Code
+
+- Fonte: https://github.com/affaan-m/ecc (versione 2.2.3, novembre 2026)
+- Copyright (c) 2026 Affaan Mustafa — licenza MIT
+- Materiale adattato:
+  - subagenti in `.claude/agents/`: `silent-failure-hunter`, `security-reviewer`,
+    `database-reviewer`, `react-reviewer`, `typescript-reviewer`,
+    `pr-test-analyzer`, `e2e-runner`;
+  - skill in `.claude/skills/`: `e2e-testing`, `postgres-patterns`,
+    `database-migrations`, `react-native-patterns`, `react-testing`,
+    `react-performance`, `react-patterns`, `typescript-patterns`, `api-design`,
+    `error-handling`, `frontend-a11y`, `agent-security-hardening`;
+  - idee (riscritte, non copiate) nella skill `app-agent` §8 e negli hook in
+    `.claude/hooks/`.
+- Modifiche: aggiunta delle regole del kit in testa a ogni file, rimossi i
+  riferimenti a componenti di ECC non inclusi, `e2e-runner` limitato a Playwright,
+  `database-reviewer` limitato al database locale.
+
+La skill `react-performance` di ECC è a sua volta adattata da Vercel Labs
+`react-best-practices` (licenza MIT, copyright Vercel Engineering):
+https://github.com/vercel-labs/agent-skills
+
+## Testo della licenza MIT
+
+```
+MIT License
+
+Copyright (c) 2026 Affaan Mustafa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

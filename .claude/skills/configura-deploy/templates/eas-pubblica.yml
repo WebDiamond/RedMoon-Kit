@@ -1,0 +1,87 @@
+# Kit redmoon — pubblicazione dell'app mobile con Expo Workflows.
+# Va in app/mobile/.eas/workflows/pubblica.yml (radice del progetto Expo).
+# A ogni unione su main il flusso si ferma in attesa di approvazione su expo.dev.
+# Dopo l'approvazione: se è cambiato codice nativo compila e invia a TestFlight e al
+# test interno di Google Play; altrimenti pubblica un aggiornamento immediato (OTA).
+# Il flusso parte solo se l'unione tocca app/mobile (documenti esclusi); se un'unione
+# arriva comunque e non ti interessa, rifiuta l'approvazione: non succede nulla.
+# Basato sull'esempio "Deploy to production" della documentazione di Expo, con in più
+# il passaggio di approvazione.
+name: Pubblica app
+
+on:
+  push:
+    branches: ['main']
+    # Percorsi dalla radice del repository. Se dopo un'unione che tocca l'app il flusso
+    # non parte, Expo li legge dalla cartella del progetto: togli questo filtro.
+    paths:
+      - 'app/mobile/**'
+      - '!**/*.md'
+
+jobs:
+  approva:
+    name: Approvazione
+    type: require-approval
+  fingerprint:
+    name: Fingerprint
+    needs: [approva]
+    type: fingerprint
+    environment: production
+  get_android_build:
+    name: Build Android esistente?
+    needs: [fingerprint]
+    type: get-build
+    params:
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      profile: production
+  get_ios_build:
+    name: Build iOS esistente?
+    needs: [fingerprint]
+    type: get-build
+    params:
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+      profile: production
+  build_android:
+    name: Compila Android
+    needs: [get_android_build]
+    if: ${{ !needs.get_android_build.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: production
+  build_ios:
+    name: Compila iOS
+    needs: [get_ios_build]
+    if: ${{ !needs.get_ios_build.outputs.build_id }}
+    type: build
+    params:
+      platform: ios
+      profile: production
+  submit_android:
+    name: Invia a Google Play (test interno)
+    needs: [build_android]
+    type: submit
+    params:
+      build_id: ${{ needs.build_android.outputs.build_id }}
+  submit_ios:
+    name: Invia a TestFlight
+    needs: [build_ios]
+    type: submit
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id }}
+  update_android:
+    name: Aggiornamento immediato Android
+    needs: [get_android_build]
+    if: ${{ needs.get_android_build.outputs.build_id }}
+    type: update
+    params:
+      branch: production
+      platform: android
+  update_ios:
+    name: Aggiornamento immediato iOS
+    needs: [get_ios_build]
+    if: ${{ needs.get_ios_build.outputs.build_id }}
+    type: update
+    params:
+      branch: production
+      platform: ios

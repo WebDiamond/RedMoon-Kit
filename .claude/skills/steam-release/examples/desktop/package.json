@@ -1,0 +1,24 @@
+{
+  "name": "desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Involucro desktop del gioco per Steam",
+  "main": "dist/main.js",
+  "scripts": {
+    "start": "npm run build && electron .",
+    "build": "tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "package": "npm run build && electron-builder --dir --win --x64 -c electron-builder.json && node scripts/collect.mjs windows",
+    "package:linux": "npm run build && electron-builder --dir --win --linux --x64 -c electron-builder.json && node scripts/collect.mjs windows linux"
+  },
+  "dependencies": {
+    "@pipelab/steamworks.js": "0.12.2"
+  },
+  "devDependencies": {
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0",
+    "typescript": "6.0.3",
+    "@types/node": "22.18.0"
+  }
+}

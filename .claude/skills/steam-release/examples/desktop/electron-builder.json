@@ -1,0 +1,11 @@
+{
+  "appId": "it.azienda.gioco",
+  "productName": "Gioco",
+  "directories": { "output": "release" },
+  "files": ["dist/**", "package.json", "achievements.json"],
+  "extraResources": [{ "from": "../frontend/dist", "to": "game" }],
+  "asar": true,
+  "asarUnpack": ["**/*.node", "**/*.dll", "**/*.so"],
+  "win": { "target": "dir", "signAndEditExecutable": false },
+  "linux": { "target": "dir", "executableName": "gioco" }
+}

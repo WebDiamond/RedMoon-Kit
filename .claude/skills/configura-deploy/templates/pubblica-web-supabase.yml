@@ -1,0 +1,115 @@
+# Kit redmoon — pubblicazione web, stack Express + Supabase (database su Supabase, server e sito su Render).
+# A ogni unione su main: verifica (installazione, lint, test, build) solo delle app cambiate;
+# niente verifica se cambiano solo documenti o solo l'app mobile. Niente va online.
+# Pubblicazione: solo su richiesta, dal pulsante "Run workflow" (Actions → Pubblica web)
+# oppure chiedendo a Claude "pubblica" (gh workflow run pubblica-web.yml --ref main).
+# Ordine: migrazioni del database → server Express → sito. Le migrazioni devono essere
+# compatibili con la versione precedente del server (skill database-migrations).
+# Su Render l'aggiornamento automatico dei servizi deve essere SPENTO (Auto-Deploy: Off):
+# qui lo si avvia con i deploy hook, che pubblicano l'ultimo commit di main.
+# Versioni delle azioni verificate a novembre 2026 (checkout v7, setup-node v7, supabase/setup-cli v3).
+name: Pubblica web
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'app/mobile/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pubblica-web
+  cancel-in-progress: false
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/*/package-lock.json
+      - name: Cosa è cambiato
+        id: cambi
+        env:
+          PRIMA: ${{ github.event.before }}
+          TUTTE: "app/backend app/frontend"
+        run: |
+          # Avvio manuale, primo push o cronologia riscritta: controlla tutto.
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || [ -z "$PRIMA" ] \
+             || [ "$PRIMA" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$PRIMA^{commit}" 2>/dev/null; then
+            scelte="$TUTTE"
+          else
+            file=$(git diff --name-only "$PRIMA" "$GITHUB_SHA")
+            # File comuni (configurazioni nella radice, flussi, script): controlla tutto.
+            if printf '%s\n' "$file" | grep -vE '^app/|^docs/|\.md$' | grep -q .; then
+              scelte="$TUTTE"
+            else
+              scelte=""
+              for a in $TUTTE; do
+                printf '%s\n' "$file" | grep -q "^$a/" && scelte="$scelte $a"
+              done
+            fi
+          fi
+          echo "Da controllare:${scelte:- nulla}"
+          echo "app=$scelte" >> "$GITHUB_OUTPUT"
+      - name: Installa, controlla e compila le app cambiate
+        env:
+          APP: ${{ steps.cambi.outputs.app }}
+        run: |
+          set -e
+          for app in $APP; do
+            [ -f "$app/package.json" ] || continue
+            echo "::group::$app"
+            npm --prefix "$app" ci
+            npm --prefix "$app" run lint --if-present
+            npm --prefix "$app" test --if-present
+            npm --prefix "$app" run build --if-present
+            echo "::endgroup::"
+          done
+
+  pubblica:
+    needs: verifica
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_YES: '1'
+      SUPABASE_PROJECT_ID: ${{ vars.SUPABASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with:
+          version: latest
+      - name: Migrazioni del database
+        run: |
+          set -e
+          [ -n "$SUPABASE_PROJECT_ID" ] || { echo "Manca la variabile SUPABASE_PROJECT_ID"; exit 1; }
+          supabase link --project-ref "$SUPABASE_PROJECT_ID"
+          # Supabase CLI v3: senza --remote "db push" lavora sul database locale;
+          # le modifiche al progetto online richiedono --yes.
+          supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
+      - name: Server Express (Render)
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_BACKEND }}
+        run: |
+          if [ -f app/backend/package.json ]; then
+            [ -n "$HOOK" ] || { echo "Manca il segreto RENDER_DEPLOY_HOOK_BACKEND"; exit 1; }
+            curl -fsS -X POST "$HOOK" > /dev/null && echo "Pubblicazione del server avviata su Render"
+          fi
+      - name: Sito (Render)
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+        run: |
+          if [ -f app/frontend/package.json ]; then
+            [ -n "$HOOK" ] || { echo "Manca il segreto RENDER_DEPLOY_HOOK_WEB"; exit 1; }
+            curl -fsS -X POST "$HOOK" > /dev/null && echo "Pubblicazione del sito avviata su Render"
+          fi
